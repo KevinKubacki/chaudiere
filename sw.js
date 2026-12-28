@@ -1,5 +1,5 @@
 // Change VERSION à chaque mise à jour : les appareils rechargent tout seuls.
-const VERSION = 'chaudiere-1.01';
+const VERSION = 'chaudiere-1.02';
 const FICHIERS = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icones/icone-192.png', 'icones/icone-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FICHIERS.map(f => new Request(f, {cache: 'reload'})))).then(() => self.skipWaiting()));

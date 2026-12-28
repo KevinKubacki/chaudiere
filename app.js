@@ -1,7 +1,7 @@
 /* Chaudière — appli (GitHub Pages). Version affichée : APP_VERSION. */
 (function () {
 'use strict';
-const APP_VERSION = '1.01';
+const APP_VERSION = '1.02';
 const CFG = window.CHAUDIERE_CONFIG || {};
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -114,6 +114,33 @@ function phaseTxt(z) {
   return base;
 }
 const cleConsigne = z => phase(z) === 'reduit' ? 'room_temperature_reduction' : 'room_temperature_heating';
+// Consigne affichée : soit la consigne elle-même (si le cloud la donne), soit la consigne en cours + le décalage de la zone.
+function consigne(z) {
+  const ph = phase(z);
+  if (ph === 'none') return null;
+  const p = z.p[cleConsigne(z)];
+  if (p) return {key: cleConsigne(z), p, cur: Number(p.v), aff: v => v, decal: false};
+  const c = z.p.room_temperature_correction;
+  if (c && z.cible != null) { const cur = Number(c.v); return {key: 'room_temperature_correction', p: c, cur, aff: v => z.cible + (v - cur), decal: true}; }
+  return null;
+}
+const sgn = v => (v > 0 ? '+' : v < 0 ? '−' : '') + fr(Math.abs(v));
+function plages(z) {
+  const t = z.p.automatic_times_daily && z.p.automatic_times_daily.times;
+  if (!t) return null;
+  return t.map(x => { const m = String(x).match(/T(\d\d):(\d\d)PT(?:(\d+)H)?(?:(\d+)M)?/); if (!m) return null;
+    const a = +m[1] + m[2] / 60, d = (+(m[3] || 0)) + (+(m[4] || 0)) / 60; return [a, a + d]; }).filter(Boolean).sort((a, b) => a[0] - b[0]);
+}
+const hm = h => { h = (h + 24) % 24; const m = Math.round((h % 1) * 60); return Math.floor(h) + ' h' + (m ? ' ' + String(m).padStart(2, '0') : ''); };
+function ensuite(z) {
+  const pl = plages(z), mode = (z.p.mode || {}).v;
+  if (!pl || !pl.length || (mode !== 'MODE_AUTOMATIC' && mode !== 'MODE_BRIDGE_HEATING' && mode !== 'MODE_BRIDGE_REDUCTION')) return null;
+  const d = new Date(), h = d.getHours() + d.getMinutes() / 60;
+  const dans = pl.find(p => h >= p[0] && h < p[1]);
+  if (dans) return ['Réduit à', hm(dans[1])];
+  const pro = pl.find(p => p[0] > h) || pl[0];
+  return ['Confort à', hm(pro[0])];
+}
 
 function joursUI() {
   const brut = (D && D.jours) || [];
@@ -172,17 +199,17 @@ const INDP = () => indic().map(([n, c, l, v]) => `<div class="ind"><div>${it(n, 
 const INDS = () => indic().map(([n, c, l, v]) => `<div class="ind">${it(n, c, 40)}<div><div class="sub">${l}</div><div class="num">${v}</div></div></div>`).join('');
 
 function zoneCard(z) {
-  const ph = phase(z), ck = cleConsigne(z), p = z.p[ck], pend = st.pend[z.n];
-  const v = p ? (pend != null ? pend : Number(p.v)) : null;
+  const ph = phase(z), c = consigne(z), p = c && c.p, pend = st.pend[z.n];
+  const v = c ? (pend != null ? pend : c.cur) : null;
   const mode = (z.p.mode || {}).v;
   const min = p && p.min != null ? p.min : 5, max = p && p.max != null ? p.max : 30;
-  const pente = z.p.steepness ? fr(Number(z.p.steepness.v), 2) : '—';
+  const ens = ensuite(z);
   return `<div class="card house">
 <div class="hhead">${it('house', z.n === 1 ? 'fire' : 'violet', 40)}<div style="flex:1"><h3>${esc(z.nom)}</h3><div class="sub">${phaseTxt(z)}</div></div><button class="gear" data-set="${z.n}" aria-label="Réglages de ${esc(z.nom)}">${ic(GEAR)}</button></div>
-<div class="kv"><div><span>Départ</span><b>${deg(z.depart)}</b></div><div><span>Voulu</span><b>${deg(z.voulu)}</b></div><div><span>Pompe</span><b>${z.pompe == null ? '—' : z.pompe ? 'Marche' : 'Arrêt'}</b></div><div><span>Pente</span><b>${pente}</b></div></div>
+<div class="kv"><div><span>Départ</span><b>${deg(z.depart)}</b></div><div><span>Voulu</span><b>${deg(z.voulu)}</b></div><div><span>Pompe</span><b>${z.pompe == null ? '—' : z.pompe ? 'Marche' : 'Arrêt'}</b></div><div><span>${ens ? ens[0] : 'Ensuite'}</span><b>${ens ? ens[1] : '—'}</b></div></div>
 ${z.p.mode ? `<button class="mode" data-mode="${z.n}"><span class="ico">${ic((MODES[mode] || MODES.MODE_AUTOMATIC)[2])}${esc(lbl(mode, MODES))}</span><span aria-hidden="true">▾</span></button>` : ''}
-${ph === 'none' || !p ? '<div class="sub">Pas de consigne dans ce mode.</div>' : `<div class="row"><div><div class="sub">Consigne ${ph === 'confort' ? 'confort' : 'réduit'}</div>${pend != null ? `<button class="undo" data-cz="${z.n}">Annuler</button>` : ''}</div><div class="step"><button data-z="${z.n}" data-d="-1" aria-label="Baisser" ${v <= min ? 'disabled' : ''}>−</button><span class="num">${fr(v)}°</span><button data-z="${z.n}" data-d="1" aria-label="Monter" ${v >= max ? 'disabled' : ''}>+</button>${pend != null ? `<button class="okb" data-send="${z.n}" aria-label="Envoyer ${fr(v)}° à la chaudière">${ic(IP.check)}</button>` : ''}</div></div>
-${pend != null ? `<div class="pend">Changé de ${fr(Number(p.v))}° à ${fr(v)}° · pas encore envoyé</div><button class="cta" data-send="${z.n}">Envoyer ${fr(v)}° à la chaudière</button>` : ''}`}</div>`;
+${!c ? '<div class="sub">Pas de consigne dans ce mode.</div>' : `<div class="row"><div><div class="sub">Consigne ${ph === 'confort' ? 'confort' : 'réduit'}</div>${c.decal && v !== 0 ? `<div class="sub">décalage ${sgn(v)}°</div>` : ''}${pend != null ? `<button class="undo" data-cz="${z.n}">Annuler</button>` : ''}</div><div class="step"><button data-z="${z.n}" data-d="-1" aria-label="Baisser" ${v <= min ? 'disabled' : ''}>−</button><span class="num">${fr(c.aff(v))}°</span><button data-z="${z.n}" data-d="1" aria-label="Monter" ${v >= max ? 'disabled' : ''}>+</button>${pend != null ? `<button class="okb" data-send="${z.n}" aria-label="Envoyer ${fr(c.aff(v))}° à la chaudière">${ic(IP.check)}</button>` : ''}</div></div>
+${pend != null ? `<div class="pend">Changé de ${fr(c.aff(c.cur))}° à ${fr(c.aff(v))}° · pas encore envoyé</div><button class="cta" data-send="${z.n}">Envoyer ${fr(c.aff(v))}° à la chaudière</button>` : ''}`}</div>`;
 }
 
 function consoCard() {
@@ -254,7 +281,7 @@ S.conso = () => { const dj = degresJours(); const eff = dj.cur && dj.prev ? Math
   return consoCard() + monthsCard() + `<div class="card">${H3('thermo', 'blue', 'À froid égal')}<div class="list" style="margin-top:8px"><div><span>Par degré-jour cette saison</span><span class="num">${dj.cur ? fr(dj.cur, 1) + ' kg' : '—'}</span></div><div><span>Saison passée</span><span class="num">${dj.prev ? fr(dj.prev, 1) + ' kg' : 'pas encore d’historique'}</span></div><div><span>Effet de tes réglages</span><span class="num ${eff != null && eff < 0 ? 'ok' : ''}">${eff == null ? '—' : (eff > 0 ? '+' : '') + eff + ' %'}</span></div></div><div class="sub" style="margin-top:8px">Degrés-jours base 17 °C : une semaine glaciale ne fausse pas la comparaison.</div></div>`; };
 S.silo = () => { const {s, c, pct, cp} = siloInfo(); const l = (D && D.livraisons) || [];
   return `<div class="card" style="display:flex;gap:18px;align-items:center">${siloSvg(pct, 150)}<div><div class="big">${kg(s.kg)}<span style="font-size:20px"> kg</span></div><div class="sub">sur ${fr((s.capacite || 0) / 1000, 1)} t${s.pct == null ? '' : ' · ' + s.pct + ' %'}</div></div></div>
-<div class="card" style="display:flex;gap:18px;align-items:center">${ashSvg(cp, 90)}<div style="flex:1"><h3>Cendrier</h3><div class="num ${cp >= 70 ? 'warn' : ''}" style="font-size:30px">${c.vide_le ? cp + ' %' : '—'}</div><div class="sub">${c.vide_le ? kg(c.kg) + ' kg brûlés depuis le vidage du ' + jm(c.vide_le) + ' · à vider vers ' + kg(c.seuil) + ' kg' : 'Touche « Je viens de le vider » la prochaine fois.'}</div><button class="ghost" data-cendre>Je viens de le vider</button></div></div>
+<div class="card" style="display:flex;gap:18px;align-items:center">${ashSvg(cp, 90)}<div style="flex:1"><h3>Cendrier</h3><div class="num ${cp >= 70 ? 'warn' : ''}" style="font-size:30px">${c.vide_le ? cp + ' %' : '—'}</div><div class="sub">${c.vide_le ? kg(c.kg) + ' kg brûlés depuis le vidage du ' + jm(c.vide_le) + ' · à vider vers ' + kg(c.seuil) + ' kg' : 'Indique quand tu l’as vidé, ou note l’entretien dans Chez les K.'}</div><div class="row" style="gap:8px;margin-top:8px"><button class="ghost" style="margin:0" data-cendre>Je viens de le vider</button><button class="ghost" style="margin:0" data-cendred>Autre date</button></div></div></div>
 <div class="card"><h3>Prévision</h3><div class="list" style="margin-top:8px"><div><span>Conso moyenne (14 j)</span><span class="num">${s.moy14 == null ? '—' : fr(s.moy14) + ' kg/j'}</span></div><div><span>Vide vers</span><span class="num">${s.vide_le ? jma(s.vide_le) : '—'}</span></div><div><span>Commander avant</span><span class="num warn">${s.commander_avant ? jma(s.commander_avant) : '—'}</span></div><div><span>Quantité conseillée</span><span class="num">${s.conseil_kg ? '≈ ' + fr(s.conseil_kg / 1000, 1) + ' t' : '—'}</span></div></div>${s.moy14 == null ? '<div class="sub" style="margin-top:6px">Les prévisions arrivent après quelques jours de relevés.</div>' : ''}</div>
 <div class="card"><h3>Livraisons détectées</h3>${l.length ? `<div class="list" style="margin-top:8px">${l.slice(0, 12).map(x => `<div><span>${jma(x.date)}</span><span class="num">+ ${fr(x.kg / 1000, 1)} t</span></div>`).join('')}</div>` : '<div class="sub">Aucune pour l’instant. Elles apparaissent toutes seules quand le stock remonte d’un coup.</div>'}</div>`; };
 S.ent = () => { const e = entretiens(), c = (D && D.cendrier) || {};
@@ -273,10 +300,10 @@ S.alert = () => { const d = (D && D.defauts) || {en_cours: [], historique: []};
   return `<div class="card"><div class="row"><h3>En ce moment</h3><span class="num ${d.en_cours.length ? 'bad' : 'ok'}">${d.en_cours.length ? d.en_cours.length + ' défaut' + (d.en_cours.length > 1 ? 's' : '') : 'Aucun défaut'}</span></div>${d.en_cours.map(x => `<div class="list"><div><span>${esc(x.libelle)}</span><span class="sub">${x.depuis ? 'depuis ' + dateHeure(x.depuis) : ''}</span></div></div>`).join('')}</div>
 <div class="card"><h3>Historique</h3>${d.historique.length ? `<div class="list" style="margin-top:8px">${d.historique.map(x => `<div><span>${esc(x.libelle)}</span><span class="sub">${jma(x.date.slice(0, 10))}</span></div>`).join('')}</div>` : '<div class="sub">Rien pour l’instant.</div>'}</div>
 <div class="card"><h3>Alertes par mail</h3><div class="sub">Défaut de la chaudière, silo sous 1 tonne, plus de nouvelles depuis 2 heures.</div><div class="seg" style="margin-top:10px"><button data-mail="oui" aria-pressed="${D && D.reglages && D.reglages.mails === 'oui'}">Activées</button><button data-mail="non" aria-pressed="${!(D && D.reglages && D.reglages.mails === 'oui')}">Coupées</button></div></div>`; };
-const PRM = [['room_temperature_heating', 'Confort', 'Consignes'], ['room_temperature_reduction', 'Réduit', 'Consignes'], ['room_temperature_correction', 'Correction de la pièce', 'Consignes'],
+const PRM = [['room_temperature_heating', 'Confort', 'Consignes'], ['room_temperature_reduction', 'Réduit', 'Consignes'], ['room_temperature_correction', 'Décalage de la consigne', 'Consignes'],
   ['steepness', 'Pente', 'Courbe de chauffe'], ['deactivation_limit_heating', 'En confort, au-dessus de', 'Arrêt selon la température dehors'],
   ['deactivation_limit_reduction_day', 'En réduit le jour, au-dessus de', 'Arrêt selon la température dehors'], ['deactivation_limit_reduction_night', 'En réduit la nuit, au-dessus de', 'Arrêt selon la température dehors']];
-const fmtP = (k, v) => k === 'steepness' ? fr(Number(v), 2) : fr(Number(v)) + '°';
+const fmtP = (k, v) => k === 'steepness' ? fr(Number(v), 2) : k === 'room_temperature_correction' ? sgn(Number(v)) + '°' : fr(Number(v)) + '°';
 function draftV(z, k) { const d = st.draft[z.n] || {}; return d[k] != null ? d[k] : Number(z.p[k].v); }
 function nbDraft(z) { const d = st.draft[z.n] || {}; return Object.keys(d).filter(k => d[k] !== Number(z.p[k].v)).length; }
 S.zone = () => { const z = zoneN(st.zs); if (!z) return '<div class="card">Zone introuvable</div>';
@@ -289,7 +316,11 @@ S.zone = () => { const z = zoneN(st.zs); if (!z) return '<div class="card">Zone 
   });
   if (g) out += '</div>';
   const n = nbDraft(z);
-  return out + `<div class="card"><h3>Horaires du programme</h3><div class="sub">Le cloud Hargassner ne les donne pas encore : ils se règlent sur l’écran de la chaudière.</div></div>` +
+  const pl = plages(z);
+  if (z.p.room_temperature_correction) out = out.replace('<span>Décalage de la consigne</span>', '<span>Décalage de la consigne<br><span class="sub">vaut pour le confort et le réduit</span></span>');
+  const manque = ['steepness', 'room_temperature_heating', 'deactivation_limit_heating'].filter(k => !z.p[k]).length;
+  return out + `<div class="card"><h3>Horaires du programme</h3><div class="sub">Plages de confort, réduit le reste du temps (lundi-dimanche)</div>${pl ? `<div class="list" style="margin-top:8px">${pl.map((x, i) => `<div><span>${i === 0 ? 'Matin' : i === 1 ? 'Soir' : 'Plage ' + (i + 1)}</span><span class="num">${hm(x[0])} → ${hm(x[1])}</span></div>`).join('')}</div><div class="sub" style="margin-top:6px">Modifiables depuis l’appli dans une prochaine version.</div>` : '<div class="sub">Pas encore lus.</div>'}</div>` +
+    (manque ? `<div class="card"><h3>Pente, consignes de base, arrêt selon la température</h3><div class="sub">Le cloud ne les donne pas avec le reste. Ils se règlent pour l’instant sur la chaudière ou sur web.hargassner.at.</div></div>` : '') +
     (n ? `<button class="cta" data-sendp ${st.busy ? 'disabled' : ''}>Envoyer ${n} changement${n > 1 ? 's' : ''} à la chaudière</button><button class="ghost" data-undo>Annuler les changements</button>` : ''); };
 
 function installHtml() {
@@ -311,10 +342,11 @@ ${pg && pg.options ? `<div class="grp">Toute la chaudière (les deux maisons)</d
   }
   if (s.t === 'confm' && z) return `<div class="sheet"><div class="card"><h3>Passer ${esc(z.nom)} en ${esc(lbl(s.m, MODES))} ?</h3><p class="sub">${MODES[s.m] ? MODES[s.m][1] + '.' : ''}${s.m === 'MODE_OFF' ? ' Les radiateurs de ce circuit ne chaufferont plus.' : ''} L’autre maison ne change pas.</p><button class="cta" data-okm ${st.busy ? 'disabled' : ''}>${st.busy ? '<span class="spin"></span> Envoi…' : 'Confirmer'}</button><button class="ghost" data-no>Annuler</button></div></div>`;
   if (s.t === 'confg') return `<div class="sheet"><div class="card"><h3>${esc(lbl(s.m, PROGS))} ?</h3><p class="sub">Cela concerne toute la chaudière, donc les deux maisons.${s.m !== 'PROGRAM_AUTOMATIC' ? ' Pense à la remettre en automatique ensuite.' : ''}</p><button class="cta" data-okg ${st.busy ? 'disabled' : ''}>${st.busy ? '<span class="spin"></span> Envoi…' : 'Confirmer'}</button><button class="ghost" data-no>Annuler</button></div></div>`;
-  if (s.t === 'confv' && z) { const k = cleConsigne(z); return `<div class="sheet"><div class="card"><h3>Envoyer à la chaudière ?</h3><p class="sub">${esc(z.nom)} : consigne ${k === 'room_temperature_heating' ? 'confort' : 'réduit'} de ${fr(Number(z.p[k].v))}° à ${fr(st.pend[z.n])}°. L’autre maison ne change pas.</p><button class="cta" data-okv ${st.busy ? 'disabled' : ''}>${st.busy ? '<span class="spin"></span> Envoi…' : 'Confirmer'}</button><button class="ghost" data-no>Annuler</button></div></div>`; }
+  if (s.t === 'confv' && z) { const c = consigne(z), nv = st.pend[z.n]; return `<div class="sheet"><div class="card"><h3>Envoyer à la chaudière ?</h3><p class="sub">${esc(z.nom)} : consigne de ${fr(c.aff(c.cur))}° à ${fr(c.aff(nv))}°.${c.decal ? ` Décalage de la maison : ${sgn(nv)}° (il vaut aussi pour le confort et le réduit).` : ''} L’autre maison ne change pas.</p><button class="cta" data-okv ${st.busy ? 'disabled' : ''}>${st.busy ? '<span class="spin"></span> Envoi…' : 'Confirmer'}</button><button class="ghost" data-no>Annuler</button></div></div>`; }
   if (s.t === 'zset' && z) return `<div class="sheet" data-close><div class="card"><div class="row"><h3>Réglages · ${esc(z.nom)}</h3><button class="gear" data-no aria-label="Fermer">✕</button></div><div style="display:grid;gap:12px;margin-top:10px">${S.zone()}</div></div></div>`;
   if (s.t === 'confp' && z) { const d = st.draft[z.n] || {}; const ks = Object.keys(d).filter(k => d[k] !== Number(z.p[k].v));
     return `<div class="sheet"><div class="card"><h3>Envoyer ${ks.length} changement${ks.length > 1 ? 's' : ''} ?</h3><div class="list" style="margin:8px 0 12px">${ks.map(k => `<div><span class="sub">${PRM.find(p => p[0] === k)[1]}</span><span class="num">${fmtP(k, z.p[k].v)} → ${fmtP(k, d[k])}</span></div>`).join('')}</div><button class="cta" data-okp ${st.busy ? 'disabled' : ''}>${st.busy ? '<span class="spin"></span> Envoi…' : 'Confirmer'}</button><button class="ghost" data-no>Annuler</button></div></div>`; }
+  if (s.t === 'cendred') return `<div class="sheet"><div class="card"><h3>Cendrier vidé le…</h3><p class="sub">Le compteur repart de cette date. Un entretien noté dans Chez les K compte aussi tout seul.</p><input type="date" class="lien" id="dateCendre" max="${ymd(new Date())}" value="${ymd(new Date())}"><div class="err" id="dcErr"></div><button class="cta" data-okcd>Valider</button><button class="ghost" data-no>Annuler</button></div></div>`;
   if (s.t === 'cendre') return `<div class="sheet"><div class="card"><h3>Cendrier vidé aujourd’hui ?</h3><p class="sub">Le compteur repart de zéro à partir d’aujourd’hui.</p><button class="cta" data-okc>Oui, je l’ai vidé</button><button class="ghost" data-no>Annuler</button></div></div>`;
   if (s.t === 'conn') { const e = etatConn(), r = (D && D.reglages) || {};
     return `<div class="sheet" data-close><div class="card"><h3>Connexion et réglages</h3><div class="list" style="margin-top:8px">
@@ -350,6 +382,7 @@ function ecranAccueilVide() {
 
 function draw(keep) {
   const el = $('#days'), sl = el ? el.scrollLeft : null, by = $('.body'), bs = by ? by.scrollTop : 0;
+  const vals = {}; document.querySelectorAll('#app input[id]').forEach(i => { vals[i.id] = i.value; });
   const cls = thCls();
   document.querySelector('meta[name=theme-color]').content = cls === 'lt' ? '#f6f1eb' : '#141110';
   const vide = ecranAccueilVide();
@@ -372,6 +405,7 @@ ${vide ? '' : `<nav class="nav">${NAV.map(([k, t, p]) => `<button data-go="${k}"
 ${sheetHtml()}${toastHtml()}`;
     const nb = $('.body'); if (keep && nb) nb.scrollTop = bs;
   }
+  Object.keys(vals).forEach(k => { const i = document.getElementById(k); if (i) i.value = vals[k]; });
   const d = $('#days');
   if (d) { d.scrollLeft = keep && sl !== null ? sl : d.scrollWidth; d.addEventListener('scroll', wk, {passive: true}); wk(); }
 }
@@ -428,14 +462,14 @@ app.addEventListener('click', async e => {
   if (d.prog) { const pg = D.chaudiere.p_programme; if (pg.v === d.prog) return fermer(); st.sheet = {t: 'confg', m: d.prog}; return draw(1); }
   if (d.okm !== undefined) { const s = st.sheet; if (await envoyer({action: 'set', zone: s.z, param: 'mode', value: s.m})) { fermer(); say(zoneN(s.z).nom + ' : ' + lbl(s.m, MODES)); } else draw(1); return; }
   if (d.okg !== undefined) { const s = st.sheet; if (await envoyer({action: 'set', zone: 'chaudiere', param: 'program', value: s.m})) { fermer(); say(lbl(s.m, PROGS)); } else draw(1); return; }
-  if (d.z) { const z = zoneN(d.z), p = z.p[cleConsigne(z)], pas = p.pas || 0.5;
-    let v = (st.pend[z.n] != null ? st.pend[z.n] : Number(p.v)) + Number(d.d) * pas;
+  if (d.z) { const z = zoneN(d.z), c = consigne(z); if (!c) return; const p = c.p, pas = p.pas || 0.5;
+    let v = (st.pend[z.n] != null ? st.pend[z.n] : c.cur) + Number(d.d) * pas;
     v = Math.round(v * 100) / 100; if (p.min != null) v = Math.max(p.min, v); if (p.max != null) v = Math.min(p.max, v);
-    st.pend[z.n] = v === Number(p.v) ? null : v; return draw(1); }
+    st.pend[z.n] = v === c.cur ? null : v; return draw(1); }
   if (d.cz) { st.pend[d.cz] = null; return draw(1); }
   if (d.send) return ouvrir({t: 'confv', z: +d.send});
-  if (d.okv !== undefined) { const z = zoneN(st.sheet.z), k = cleConsigne(z), v = st.pend[z.n];
-    if (await envoyer({action: 'set', zone: z.n, param: k, value: v})) { st.pend[z.n] = null; fermer(); say(z.nom + ' : consigne ' + fr(v) + '° envoyée'); } else draw(1); return; }
+  if (d.okv !== undefined) { const z = zoneN(st.sheet.z), c = consigne(z), v = st.pend[z.n], aff = c.aff(v);
+    if (await envoyer({action: 'set', zone: z.n, param: c.key, value: v})) { st.pend[z.n] = null; fermer(); say(z.nom + ' : consigne ' + fr(aff) + '° envoyée'); } else draw(1); return; }
   if (d.k) { const z = zoneN(st.zs), p = z.p[d.k], pas = p.pas || (d.k === 'steepness' ? 0.05 : d.k.indexOf('deactivation') === 0 ? 1 : 0.5);
     let v = Math.round((draftV(z, d.k) + Number(d.s) * pas) * 100) / 100; if (p.min != null) v = Math.max(p.min, v); if (p.max != null) v = Math.min(p.max, v);
     (st.draft[z.n] = st.draft[z.n] || {})[d.k] = v; return draw(1); }
@@ -445,6 +479,9 @@ app.addEventListener('click', async e => {
     for (const k of Object.keys(dr)) { if (dr[k] === Number(zoneN(st.zs).p[k].v)) continue; if (await envoyer({action: 'set', zone: z.n, param: k, value: dr[k]})) n++; else { ok = false; break; } }
     st.draft[z.n] = {}; fermer(); if (ok) say(n + ' changement' + (n > 1 ? 's' : '') + ' envoyé' + (n > 1 ? 's' : '')); return; }
   if (d.cendre !== undefined) return ouvrir({t: 'cendre'});
+  if (d.cendred !== undefined) return ouvrir({t: 'cendred'});
+  if (d.okcd !== undefined) { const v = $('#dateCendre').value; if (!v || v > ymd(new Date())) { $('#dcErr').textContent = 'Choisis une date passée.'; return; }
+    if (await envoyer({action: 'cendrier_vide', date: v})) { fermer(); say('Cendrier vidé le ' + jma(v)); } return; }
   if (d.okc !== undefined) { if (await envoyer({action: 'cendrier_vide'})) { fermer(); say('Compteur du cendrier remis à zéro'); } return; }
   if (d.rg) { const r = D.reglages; const v = Math.max(0, Number(r[d.rg]) + Number(d.s)); r[d.rg] = v; draw(1);
     clearTimeout(st.rgT); st.rgT = setTimeout(() => envoyer({action: 'reglage', cle_reglage: d.rg, valeur: v}), 900); return; }
