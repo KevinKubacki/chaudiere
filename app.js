@@ -1,7 +1,7 @@
 /* Chaudière — appli (GitHub Pages). Version affichée : APP_VERSION. */
 (function () {
 'use strict';
-const APP_VERSION = '1.00';
+const APP_VERSION = '1.01';
 const CFG = window.CHAUDIERE_CONFIG || {};
 const $ = s => document.querySelector(s);
 const app = $('#app');
