@@ -1,7 +1,7 @@
 /* Chaudière — appli (GitHub Pages). Version affichée : APP_VERSION. */
 (function () {
 'use strict';
-const APP_VERSION = '1.02';
+const APP_VERSION = '1.03';
 const CFG = window.CHAUDIERE_CONFIG || {};
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -55,12 +55,13 @@ const H3 = (n, c, t, x = '') => `<div class="th3">${it(n, c)}<h3>${t}</h3>${x}</
 
 const MODES = {
   MODE_AUTOMATIC: ['Automatique', 'Suit le programme (confort / réduit)', '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>'],
-  MODE_BRIDGE_HEATING: ['Party', 'Confort jusqu’à la prochaine bascule', '<path d="M5 4h14l-7 8zM12 12v7M8 20h8"/>'],
-  MODE_BRIDGE_REDUCTION: ['Abaissement', 'Réduit jusqu’à la prochaine bascule', '<path d="M20 14A8 8 0 1 1 10 4a6 6 0 0 0 10 10z"/><path d="M4 4l3 3"/>'],
-  MODE_HEATING: ['Confort permanent', 'Reste en confort', '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>'],
-  MODE_REDUCTION: ['Réduit permanent', 'Reste en réduit', '<path d="M20 14A8 8 0 1 1 10 4a6 6 0 0 0 10 10z"/>'],
+  MODE_BRIDGE_HEATING: ['Party', 'Chauffage une fois : confort jusqu’à la prochaine bascule', '<path d="M5 4h14l-7 8zM12 12v7M8 20h8"/>'],
+  MODE_BRIDGE_REDUCTION: ['Absence brève', 'Réduit jusqu’à la prochaine bascule', '<path d="M20 14A8 8 0 1 1 10 4a6 6 0 0 0 10 10z"/><path d="M4 4l3 3"/>'],
+  MODE_HEATING: ['Confort', 'Reste en confort en permanence', '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>'],
+  MODE_REDUCTION: ['Réduire', 'Reste en réduit en permanence', '<path d="M20 14A8 8 0 1 1 10 4a6 6 0 0 0 10 10z"/>'],
   MODE_OFF: ['Arrêt', 'Circuit coupé (protection hors gel)', '<circle cx="12" cy="13" r="7"/><path d="M12 3v8"/>']
 };
+const ORDRE = ['MODE_OFF', 'MODE_AUTOMATIC', 'MODE_HEATING', 'MODE_BRIDGE_HEATING', 'MODE_REDUCTION', 'MODE_BRIDGE_REDUCTION'];
 const PROGS = {
   PROGRAM_AUTOMATIC: ['Chaudière en automatique', 'Fonctionnement normal'],
   PROGRAM_BOILER: ['Eau chaude seulement', 'Plus de chauffage des radiateurs'],
@@ -336,7 +337,7 @@ function sheetHtml() {
   if (s.t === 'mode' && z) {
     const pm = z.p.mode, pg = D.chaudiere && D.chaudiere.p_programme;
     return `<div class="sheet" data-close><div class="card"><h3>${esc(z.nom)} · mode</h3><div class="sub" style="margin-bottom:8px">Choisis le mode, tu confirmes juste après.</div>
-${(pm.options || []).map(o => `<button class="opt" data-pick="${esc(o)}" aria-current="${pm.v === o}">${ic((MODES[o] || MODES.MODE_AUTOMATIC)[2])}<span><b>${esc(lbl(o, MODES))}</b><span class="sub">${MODES[o] ? MODES[o][1] : ''}</span></span></button>`).join('')}
+${(pm.options || []).slice().sort((a, b) => ORDRE.indexOf(a) - ORDRE.indexOf(b)).map(o => `<button class="opt" data-pick="${esc(o)}" aria-current="${pm.v === o}">${ic((MODES[o] || MODES.MODE_AUTOMATIC)[2])}<span><b>${esc(lbl(o, MODES))}</b><span class="sub">${MODES[o] ? MODES[o][1] : ''}</span></span></button>`).join('')}
 ${pg && pg.options ? `<div class="grp">Toute la chaudière (les deux maisons)</div>${pg.options.map(o => `<button class="opt" data-prog="${esc(o)}" aria-current="${pg.v === o}">${ic(IP.flame)}<span><b>${esc(lbl(o, PROGS))}</b><span class="sub">${PROGS[o] ? PROGS[o][1] : ''}</span></span></button>`).join('')}` : ''}
 <button class="ghost" data-no>Fermer</button></div></div>`;
   }
