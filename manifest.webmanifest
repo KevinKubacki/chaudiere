@@ -1,0 +1,17 @@
+{
+  "name": "Chaudière",
+  "short_name": "Chaudière",
+  "description": "Ma chaudière à granulés : pilotage, consommation, silo",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#141110",
+  "theme_color": "#141110",
+  "lang": "fr",
+  "icons": [
+    {"src": "icones/icone-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icones/icone-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icones/icone-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
