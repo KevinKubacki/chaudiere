@@ -1,7 +1,7 @@
 /* Chaudière — appli (GitHub Pages). Version affichée : APP_VERSION. */
 (function () {
 'use strict';
-const APP_VERSION = '1.03';
+const APP_VERSION = '1.04';
 const CFG = window.CHAUDIERE_CONFIG || {};
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -282,7 +282,7 @@ S.conso = () => { const dj = degresJours(); const eff = dj.cur && dj.prev ? Math
   return consoCard() + monthsCard() + `<div class="card">${H3('thermo', 'blue', 'À froid égal')}<div class="list" style="margin-top:8px"><div><span>Par degré-jour cette saison</span><span class="num">${dj.cur ? fr(dj.cur, 1) + ' kg' : '—'}</span></div><div><span>Saison passée</span><span class="num">${dj.prev ? fr(dj.prev, 1) + ' kg' : 'pas encore d’historique'}</span></div><div><span>Effet de tes réglages</span><span class="num ${eff != null && eff < 0 ? 'ok' : ''}">${eff == null ? '—' : (eff > 0 ? '+' : '') + eff + ' %'}</span></div></div><div class="sub" style="margin-top:8px">Degrés-jours base 17 °C : une semaine glaciale ne fausse pas la comparaison.</div></div>`; };
 S.silo = () => { const {s, c, pct, cp} = siloInfo(); const l = (D && D.livraisons) || [];
   return `<div class="card" style="display:flex;gap:18px;align-items:center">${siloSvg(pct, 150)}<div><div class="big">${kg(s.kg)}<span style="font-size:20px"> kg</span></div><div class="sub">sur ${fr((s.capacite || 0) / 1000, 1)} t${s.pct == null ? '' : ' · ' + s.pct + ' %'}</div></div></div>
-<div class="card" style="display:flex;gap:18px;align-items:center">${ashSvg(cp, 90)}<div style="flex:1"><h3>Cendrier</h3><div class="num ${cp >= 70 ? 'warn' : ''}" style="font-size:30px">${c.vide_le ? cp + ' %' : '—'}</div><div class="sub">${c.vide_le ? kg(c.kg) + ' kg brûlés depuis le vidage du ' + jm(c.vide_le) + ' · à vider vers ' + kg(c.seuil) + ' kg' : 'Indique quand tu l’as vidé, ou note l’entretien dans Chez les K.'}</div><div class="row" style="gap:8px;margin-top:8px"><button class="ghost" style="margin:0" data-cendre>Je viens de le vider</button><button class="ghost" style="margin:0" data-cendred>Autre date</button></div></div></div>
+<div class="card" style="display:flex;gap:18px;align-items:center">${ashSvg(cp, 90)}<div style="flex:1"><h3>Cendrier</h3><div class="num ${cp >= 70 ? 'warn' : ''}" style="font-size:30px">${c.vide_le ? cp + ' %' : '—'}</div><div class="sub">${c.vide_le ? kg(c.kg) + ' kg brûlés depuis le vidage du ' + jm(c.vide_le) + ' · plein vers ' + kg(c.seuil) + ' kg (' + (c.source === 'appris' ? 'appris sur tes vidages' : c.source === 'manuel' ? 'fixé à la main' : 'estimation, s’ajuste à chaque vidage noté') + ')' : 'Indique quand tu l’as vidé, ou note l’entretien dans Chez les K.'}</div><div class="row" style="gap:8px;margin-top:8px"><button class="ghost" style="margin:0" data-cendre>Je viens de le vider</button><button class="ghost" style="margin:0" data-cendred>Autre date</button></div></div></div>
 <div class="card"><h3>Prévision</h3><div class="list" style="margin-top:8px"><div><span>Conso moyenne (14 j)</span><span class="num">${s.moy14 == null ? '—' : fr(s.moy14) + ' kg/j'}</span></div><div><span>Vide vers</span><span class="num">${s.vide_le ? jma(s.vide_le) : '—'}</span></div><div><span>Commander avant</span><span class="num warn">${s.commander_avant ? jma(s.commander_avant) : '—'}</span></div><div><span>Quantité conseillée</span><span class="num">${s.conseil_kg ? '≈ ' + fr(s.conseil_kg / 1000, 1) + ' t' : '—'}</span></div></div>${s.moy14 == null ? '<div class="sub" style="margin-top:6px">Les prévisions arrivent après quelques jours de relevés.</div>' : ''}</div>
 <div class="card"><h3>Livraisons détectées</h3>${l.length ? `<div class="list" style="margin-top:8px">${l.slice(0, 12).map(x => `<div><span>${jma(x.date)}</span><span class="num">+ ${fr(x.kg / 1000, 1)} t</span></div>`).join('')}</div>` : '<div class="sub">Aucune pour l’instant. Elles apparaissent toutes seules quand le stock remonte d’un coup.</div>'}</div>`; };
 S.ent = () => { const e = entretiens(), c = (D && D.cendrier) || {};
@@ -328,6 +328,17 @@ function installHtml() {
   if (!st.bip || matchMedia('(display-mode: standalone)').matches) return '';
   return `<div class="inst">${it('flame', 'fire', 30)}<span>Installer l’appli sur cet appareil</span><button data-install>Installer</button></div>`;
 }
+// Réglages de l'appli : [clé, libellé, unité affichée, pas du + / −, facteur (valeur affichée = valeur × facteur), décimales]
+const RG = [['capacite_kg', 'Silo plein', 't', 0.1, 0.001, 1], ['prix_tonne', 'Prix de la tonne', '€', 1, 1, 2], ['seuil_cendrier_kg', 'Cendrier plein vers', 'kg', 10, 1, 0], ['delai_commande_j', 'Commander à l’avance', 'j', 1, 1, 0]];
+function rgRow([k, t, u, pas, f, dec], r) {
+  const v = Math.round(Number(r[k] || 0) * f * 1000) / 1000;
+  return `<div class="prm"><span>${t}</span><div class="step"><button data-rg="${k}" data-s="${-pas}" aria-label="Moins">−</button><label class="rgv"><input id="rg_${k}" data-rgi="${k}" type="text" inputmode="decimal" value="${String(dec ? v : Math.round(v)).replace('.', ',')}" aria-label="${t}"><span>${u}</span></label><button data-rg="${k}" data-s="${pas}" aria-label="Plus">+</button></div></div>`;
+}
+function rgEnvoyer(k, vAff) {
+  const x = RG.find(y => y[0] === k); const v = Math.round(vAff / x[4] * 100) / 100;
+  if (!(v > 0)) { say('Valeur invalide'); return; }
+  D.reglages[k] = v; clearTimeout(st.rgT); st.rgT = setTimeout(() => envoyer({action: 'reglage', cle_reglage: k, valeur: v}), 700);
+}
 const verHtml = () => `<div class="ver">Appli V${APP_VERSION} · script ${D && D.version_script ? 'V' + D.version_script : '—'}</div>`;
 
 /* ---------- fenêtres ---------- */
@@ -357,10 +368,8 @@ ${D && D.erreur ? `<div class="err">${esc(D.erreur)}</div>` : ''}
 <button class="ghost" data-relire ${st.busy ? 'disabled' : ''}>${st.busy ? '<span class="spin"></span> Lecture…' : 'Relire la chaudière maintenant'}</button>
 <div class="grp">Thème</div><div class="seg">${[['auto', 'Auto'], ['lt', 'Clair'], ['dk', 'Sombre']].map(([k, t]) => `<button data-th="${k}" aria-pressed="${st.th === k}">${t}</button>`).join('')}</div><div class="sub" style="margin-top:4px">Auto : clair de 7 h à 19 h, sombre le soir.</div>
 ${D ? `<div class="grp">Silo et cendrier</div>
-<div class="prm"><span>Silo plein</span><div class="step"><button data-rg="capacite_kg" data-s="-100">−</button><span class="num">${fr((r.capacite_kg || 0) / 1000, 1)} t</span><button data-rg="capacite_kg" data-s="100">+</button></div></div>
-<div class="prm"><span>Prix de la tonne</span><div class="step"><button data-rg="prix_tonne" data-s="-5">−</button><span class="num">${kg(r.prix_tonne)} €</span><button data-rg="prix_tonne" data-s="5">+</button></div></div>
-<div class="prm"><span>Cendrier plein vers</span><div class="step"><button data-rg="seuil_cendrier_kg" data-s="-50">−</button><span class="num">${kg(r.seuil_cendrier_kg)} kg</span><button data-rg="seuil_cendrier_kg" data-s="50">+</button></div></div>
-<div class="prm"><span>Commander à l’avance</span><div class="step"><button data-rg="delai_commande_j" data-s="-7">−</button><span class="num">${r.delai_commande_j} j</span><button data-rg="delai_commande_j" data-s="7">+</button></div></div>` : ''}
+${RG.map(x => rgRow(x, r)).join('')}
+<div class="sub" style="margin-top:4px">${D.cendrier && D.cendrier.source === 'appris' ? `Cendrier : seuil appris sur tes ${D.cendrier.nb + 1} derniers vidages.` : D.cendrier && D.cendrier.source === 'manuel' ? `Cendrier : seuil fixé à la main. <button class="undo" style="display:inline" data-rgauto>Le laisser apprendre</button>` : 'Cendrier : 800 kg est une valeur de départ. Elle s’ajuste toute seule dès que tu as noté deux vidages.'}</div>` : ''}
 ${st.bip ? '<button class="cta" data-install style="margin-top:12px">Installer l’appli</button>' : ''}
 <div class="ver" style="margin-top:12px">Appli V${APP_VERSION} · script ${D && D.version_script ? 'V' + D.version_script : '—'}</div>
 <button class="ghost" data-no>Fermer</button></div></div>`; }
@@ -484,10 +493,17 @@ app.addEventListener('click', async e => {
   if (d.okcd !== undefined) { const v = $('#dateCendre').value; if (!v || v > ymd(new Date())) { $('#dcErr').textContent = 'Choisis une date passée.'; return; }
     if (await envoyer({action: 'cendrier_vide', date: v})) { fermer(); say('Cendrier vidé le ' + jma(v)); } return; }
   if (d.okc !== undefined) { if (await envoyer({action: 'cendrier_vide'})) { fermer(); say('Compteur du cendrier remis à zéro'); } return; }
-  if (d.rg) { const r = D.reglages; const v = Math.max(0, Number(r[d.rg]) + Number(d.s)); r[d.rg] = v; draw(1);
-    clearTimeout(st.rgT); st.rgT = setTimeout(() => envoyer({action: 'reglage', cle_reglage: d.rg, valeur: v}), 900); return; }
+  if (d.rg) { const x = RG.find(y => y[0] === d.rg), inp = document.getElementById('rg_' + d.rg);
+    const cur = Number(String(inp.value).replace(',', '.')) || 0, nv = Math.max(x[3], Math.round((cur + Number(d.s)) * 100) / 100);
+    inp.value = String(x[5] ? nv : Math.round(nv)).replace('.', ','); rgEnvoyer(d.rg, nv); return; }
+  if (d.rgauto !== undefined) { if (await envoyer({action: 'reglage', cle_reglage: 'seuil_cendrier_auto', valeur: 'oui'})) say('Le seuil du cendrier s’ajustera tout seul'); return; }
   if (d.mail) { if (await envoyer({action: 'reglage', cle_reglage: 'mails', valeur: d.mail})) say(d.mail === 'oui' ? 'Alertes par mail activées' : 'Alertes par mail coupées'); return; }
 });
+
+app.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.rgi; if (!k) return;
+  const v = Number(String(e.target.value).replace(',', '.').replace(/[^0-9.]/g, ''));
+  if (!(v > 0)) { say('Écris un nombre, par exemple 389,50'); return; } rgEnvoyer(k, v); });
+app.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.rgi) e.target.blur(); });
 
 /* ---------- démarrage ---------- */
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); st.bip = e; draw(1); });

@@ -151,3 +151,7 @@ input.lien{width:100%;min-height:48px;border-radius:12px;border:1px solid var(--
 .tab .sheet{align-items:center;justify-content:center}
 .tab .sheet>.card{max-width:520px;border-radius:22px;padding:18px 16px 22px}
 .tab .ver{position:absolute;right:20px;bottom:2px}
+.rgv{display:flex;align-items:baseline;gap:4px;min-width:96px;justify-content:center;font:600 22px "Barlow Semi Condensed",sans-serif}
+.rgv input{width:72px;text-align:right;font:600 22px "Barlow Semi Condensed",sans-serif;color:var(--ink);background:var(--chip);border:1px solid var(--line);border-radius:10px;padding:6px 6px}
+.rgv input:focus{outline:2px solid var(--fire);outline-offset:1px}
+.rgv span{font-size:16px;color:var(--sub)}
